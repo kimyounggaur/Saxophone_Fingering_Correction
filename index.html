@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>색소폰 운지 코치</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230f172a'/%3E%3Ccircle cx='16' cy='9' r='4' fill='%23ccfbf1'/%3E%3Cpath d='M12 14h8v13h-8z' fill='%23f8fafc'/%3E%3Ccircle cx='16' cy='18' r='2' fill='%230f766e'/%3E%3Ccircle cx='16' cy='24' r='2' fill='%230f766e'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <main class="app-shell">
+    <header class="topbar">
+      <div class="brand-block">
+        <p class="eyebrow">Saxophone Fingering Coach</p>
+        <h1>색소폰 운지 코치</h1>
+      </div>
+      <div class="top-controls" aria-label="앱 설정">
+        <label class="field">
+          <span>악기</span>
+          <select id="instrument-select">
+            <option value="alto">알토</option>
+            <option value="tenor">테너</option>
+            <option value="soprano">소프라노</option>
+          </select>
+        </label>
+        <button id="calibrate-button" class="button strong" type="button">캘리브레이션</button>
+        <button id="reset-calibration-button" class="button" type="button">초기화</button>
+      </div>
+    </header>
+
+    <section class="status-strip" aria-live="polite">
+      <div id="camera-status" class="status-pill">카메라 준비 중</div>
+      <div id="tracking-status" class="status-pill">손 인식 준비 중</div>
+      <div id="calibration-status" class="status-pill warn">캘리브레이션 필요</div>
+      <div id="octave-source" class="status-pill">옥타브: 수동</div>
+    </section>
+
+    <section class="workbench">
+      <div class="camera-panel">
+        <div class="video-frame">
+          <video id="camera-video" class="camera-video" autoplay playsinline muted></video>
+          <canvas id="overlay-canvas" class="overlay-canvas" aria-hidden="true"></canvas>
+          <div id="video-empty-state" class="video-empty-state">카메라 권한을 확인하고 있습니다.</div>
+        </div>
+        <div class="camera-footer">
+          <div id="hands-readout" class="readout">양손: 대기</div>
+          <button id="retry-camera-button" class="button" type="button">카메라 재시도</button>
+        </div>
+      </div>
+
+      <aside class="coach-panel">
+        <div class="note-header">
+          <div>
+            <p class="panel-kicker">선택한 음</p>
+            <h2 id="selected-note-title">레 D4</h2>
+            <p id="concert-label" class="concert-label">실음 F3</p>
+          </div>
+          <button id="next-note-button" class="button strong" type="button" disabled>다음 음</button>
+        </div>
+
+        <div id="diagram-host" class="diagram-host" aria-label="색소폰 표준 운지 도식"></div>
+
+        <div class="legend-row" aria-label="도식 범례">
+          <span><i class="legend-dot ok"></i>맞음</span>
+          <span><i class="legend-dot bad"></i>수정</span>
+          <span><i class="legend-dot idle"></i>보류</span>
+          <span><i class="legend-dot target"></i>표준 누름</span>
+        </div>
+      </aside>
+    </section>
+
+    <section class="practice-controls">
+      <div class="segmented" role="group" aria-label="음역 선택">
+        <button id="low-band-button" class="segment active" type="button" data-band="low">저음역</button>
+        <button id="high-band-button" class="segment" type="button" data-band="high">옥타브역</button>
+      </div>
+      <div id="note-buttons" class="note-grid" aria-label="음 선택"></div>
+      <div class="octave-controls">
+        <label class="toggle-line">
+          <input id="auto-octave-toggle" type="checkbox" checked>
+          <span>옥타브 자동</span>
+        </label>
+        <button id="manual-octave-button" class="button octave-button" type="button" aria-pressed="false">옥타브 OFF</button>
+        <label class="toggle-line">
+          <input id="speech-toggle" type="checkbox">
+          <span>음성</span>
+        </label>
+      </div>
+    </section>
+
+    <section class="feedback-panel" aria-live="polite">
+      <div>
+        <p class="panel-kicker">피드백</p>
+        <p id="feedback-text" class="feedback-text">캘리브레이션을 완료하면 실시간 교정이 시작됩니다.</p>
+        <p id="assistive-note" class="assistive-note">에어 모드 기준입니다. 실연주 파지는 손가락과 키가 가려져 정확도가 낮습니다.</p>
+      </div>
+      <div class="progress-block">
+        <div class="progress-label"><span id="progress-label">유지 0.0초</span><span>1.5초</span></div>
+        <div class="progress-track"><div id="progress-bar" class="progress-bar"></div></div>
+      </div>
+    </section>
+
+    <section class="debug-panel">
+      <div id="finger-chips" class="finger-chips" aria-label="실시간 손가락 상태"></div>
+      <div id="calibration-panel" class="calibration-panel hidden">
+        <div>
+          <p class="panel-kicker">캘리브레이션</p>
+          <p id="calibration-step-text" class="calibration-step-text">대기 중</p>
+        </div>
+        <div class="calibration-meter"><div id="calibration-meter-fill"></div></div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
