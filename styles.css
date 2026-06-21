@@ -198,7 +198,8 @@ select {
 .coach-panel,
 .practice-controls,
 .feedback-panel,
-.debug-panel {
+.debug-panel,
+.report-panel {
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--panel);
@@ -350,6 +351,11 @@ select {
   stroke: var(--bad);
 }
 
+.key.warning circle,
+.key.warning rect {
+  stroke: var(--warn);
+}
+
 .key.pending circle,
 .key.pending rect {
   stroke: #94a3b8;
@@ -370,6 +376,10 @@ select {
 
 .state-dot.mismatch {
   fill: var(--bad);
+}
+
+.state-dot.warning {
+  fill: var(--warn);
 }
 
 .state-dot.pending {
@@ -412,6 +422,11 @@ select {
 .legend-dot.bad {
   background: var(--bad);
   color: var(--bad);
+}
+
+.legend-dot.warn {
+  background: var(--warn);
+  color: var(--warn);
 }
 
 .legend-dot.idle {
@@ -591,6 +606,12 @@ select {
   color: #64748b;
 }
 
+.finger-chip[data-quality="warn"] {
+  border-color: #fcd34d;
+  background: #fffbeb;
+  color: #92400e;
+}
+
 .calibration-panel {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -621,6 +642,52 @@ select {
   background: linear-gradient(90deg, var(--warn), var(--accent));
 }
 
+.report-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 0.9fr) auto;
+  gap: 14px;
+  align-items: center;
+  margin-top: 14px;
+  padding: 12px;
+}
+
+.report-summary {
+  margin: 0;
+  color: var(--muted);
+  font-weight: 800;
+  line-height: 1.4;
+}
+
+.report-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.report-metric {
+  min-width: 0;
+  border: 1px solid #dbe4ef;
+  border-radius: 8px;
+  background: #fbfdff;
+  padding: 9px 10px;
+}
+
+.report-metric span {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.report-metric strong {
+  display: block;
+  margin-top: 4px;
+  color: var(--ink);
+  font-size: 18px;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 980px) {
   .topbar {
     align-items: start;
@@ -633,7 +700,8 @@ select {
 
   .workbench,
   .feedback-panel,
-  .debug-panel {
+  .debug-panel,
+  .report-panel {
     grid-template-columns: 1fr;
   }
 
@@ -686,5 +754,9 @@ select {
 
   .feedback-text {
     font-size: 20px;
+  }
+
+  .report-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

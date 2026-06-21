@@ -10,6 +10,7 @@ const FINGER_JOINTS = {
 };
 
 const MAX_HISTORY = 5;
+const OCCLUSION_HOLD_FRAMES = 2;
 
 function distance(a, b) {
   const dx = (a?.x || 0) - (b?.x || 0);
@@ -48,40 +49,53 @@ function findHand(hands, handedness) {
     .sort((a, b) => (b.score || 0) - (a.score || 0))[0];
 }
 
-function fingerFeature(lm, mcpIndex, pipIndex, tipIndex) {
+function fingerMetrics(lm, mcpIndex, pipIndex, tipIndex) {
   const scale = handScale(lm);
   const curl = angleBetween(sub(lm[pipIndex], lm[mcpIndex]), sub(lm[tipIndex], lm[pipIndex]));
   const extension = distance(lm[tipIndex], lm[mcpIndex]) / scale;
   const tipDrop = ((lm[tipIndex]?.y || 0) - (lm[mcpIndex]?.y || 0)) / scale;
-  return curl - extension * 32 + tipDrop * 18;
+  return {
+    value: curl - extension * 32 + tipDrop * 18,
+    curl,
+    extension,
+    tipDrop,
+  };
 }
 
-function octaveFeature(lm) {
+function octaveMetrics(lm) {
   const scale = handScale(lm);
   const curl = angleBetween(sub(lm[3], lm[2]), sub(lm[4], lm[3]));
   const spread = distance(lm[4], lm[5]) / scale;
   const vertical = ((lm[4]?.y || 0) - (lm[5]?.y || 0)) / scale;
   const depth = ((lm[4]?.z || 0) - (lm[5]?.z || 0)) / scale;
-  return curl - spread * 38 + vertical * 22 - depth * 16;
+  return {
+    value: curl - spread * 38 + vertical * 22 - depth * 16,
+    curl,
+    extension: spread,
+    tipDrop: vertical,
+  };
 }
 
 export function extractFingerFeatures(hands) {
   const left = findHand(hands, "Left");
   const right = findHand(hands, "Right");
   const features = Object.fromEntries(DETECTABLE.map((id) => [id, null]));
+  const metrics = Object.fromEntries(DETECTABLE.map((id) => [id, null]));
 
   if (left?.landmarks?.length === 21) {
-    features.OCT = octaveFeature(left.landmarks);
-    features.L1 = fingerFeature(left.landmarks, ...FINGER_JOINTS.L1);
-    features.L2 = fingerFeature(left.landmarks, ...FINGER_JOINTS.L2);
-    features.L3 = fingerFeature(left.landmarks, ...FINGER_JOINTS.L3);
+    metrics.OCT = octaveMetrics(left.landmarks);
+    metrics.L1 = fingerMetrics(left.landmarks, ...FINGER_JOINTS.L1);
+    metrics.L2 = fingerMetrics(left.landmarks, ...FINGER_JOINTS.L2);
+    metrics.L3 = fingerMetrics(left.landmarks, ...FINGER_JOINTS.L3);
   }
 
   if (right?.landmarks?.length === 21) {
-    features.R1 = fingerFeature(right.landmarks, ...FINGER_JOINTS.R1);
-    features.R2 = fingerFeature(right.landmarks, ...FINGER_JOINTS.R2);
-    features.R3 = fingerFeature(right.landmarks, ...FINGER_JOINTS.R3);
+    metrics.R1 = fingerMetrics(right.landmarks, ...FINGER_JOINTS.R1);
+    metrics.R2 = fingerMetrics(right.landmarks, ...FINGER_JOINTS.R2);
+    metrics.R3 = fingerMetrics(right.landmarks, ...FINGER_JOINTS.R3);
   }
+
+  for (const id of DETECTABLE) features[id] = metrics[id]?.value ?? null;
 
   const visibleHands = [left, right].filter(Boolean);
   const averageScore =
@@ -95,18 +109,27 @@ export function extractFingerFeatures(hands) {
     hasLeft: Boolean(left),
     hasRight: Boolean(right),
     confidence: averageScore,
+    metrics,
   };
 }
 
 function classifyFeature(value, calibrationItem, previousState) {
-  if (value == null || !calibrationItem) return null;
+  if (value == null || !calibrationItem) {
+    return { state: null, certainty: 0, nearThreshold: true };
+  }
   const range = Math.max(0.001, calibrationItem.range || Math.abs(calibrationItem.downRef - calibrationItem.upRef));
   const margin = Math.max(0.02, range * 0.12);
   const pressEdge = calibrationItem.downIsHigher
     ? calibrationItem.threshold + (previousState === 1 ? -margin : margin)
     : calibrationItem.threshold - (previousState === 1 ? -margin : margin);
 
-  return calibrationItem.downIsHigher ? (value >= pressEdge ? 1 : 0) : value <= pressEdge ? 1 : 0;
+  const state = calibrationItem.downIsHigher ? (value >= pressEdge ? 1 : 0) : value <= pressEdge ? 1 : 0;
+  const distanceFromThreshold = Math.abs(value - calibrationItem.threshold) / range;
+  return {
+    state,
+    certainty: clamp(distanceFromThreshold, 0, 1),
+    nearThreshold: distanceFromThreshold < 0.22,
+  };
 }
 
 function majority(history) {
@@ -116,42 +139,92 @@ function majority(history) {
   return pressed >= Math.ceil(known.length / 2) ? 1 : 0;
 }
 
+function postureAngleWarning(id, state, metrics) {
+  if (state == null || !metrics || id === "OCT") return false;
+  if (state === 1 && metrics.curl < 18) return true;
+  if (state === 0 && metrics.curl > 118) return true;
+  return false;
+}
+
 export class FingerStateEstimator {
   constructor() {
     this.history = Object.fromEntries(DETECTABLE.map((id) => [id, []]));
     this.last = Object.fromEntries(DETECTABLE.map((id) => [id, null]));
+    this.missingFrames = Object.fromEntries(DETECTABLE.map((id) => [id, 0]));
   }
 
   reset() {
     this.history = Object.fromEntries(DETECTABLE.map((id) => [id, []]));
     this.last = Object.fromEntries(DETECTABLE.map((id) => [id, null]));
+    this.missingFrames = Object.fromEntries(DETECTABLE.map((id) => [id, 0]));
   }
 
   update(featureFrame, calibration, options = {}) {
     const states = {};
     const values = featureFrame?.values || {};
+    const qualities = {};
     const manualOctave = options.manualOctave ? 1 : 0;
     const useManualOctave = options.octaveMode === "manual" || !calibration?.items?.OCT;
 
     for (const id of DETECTABLE) {
       let raw = null;
+      let certainty = 0;
+      let nearThreshold = true;
+
       if (id === "OCT" && useManualOctave) {
         raw = manualOctave;
+        certainty = 1;
+        nearThreshold = false;
       } else if (featureFrame?.handsVisible >= 2 || id === "OCT") {
-        raw = classifyFeature(values[id], calibration?.items?.[id], this.last[id]);
+        const classified = classifyFeature(values[id], calibration?.items?.[id], this.last[id]);
+        raw = classified.state;
+        certainty = classified.certainty;
+        nearThreshold = classified.nearThreshold;
+      }
+
+      if (raw == null && this.last[id] != null && this.missingFrames[id] < OCCLUSION_HOLD_FRAMES) {
+        raw = this.last[id];
+        certainty = 0.12;
+        nearThreshold = true;
+        this.missingFrames[id] += 1;
+      } else if (raw == null) {
+        this.missingFrames[id] += 1;
+      } else {
+        this.missingFrames[id] = 0;
       }
 
       const bucket = this.history[id];
       bucket.push(raw);
       if (bucket.length > MAX_HISTORY) bucket.shift();
       const smoothed = majority(bucket);
+      const known = bucket.filter((item) => item === 0 || item === 1);
+      const agreement = known.length
+        ? known.filter((item) => item === smoothed).length / known.length
+        : 0;
+      const angleWarning = postureAngleWarning(id, smoothed, featureFrame?.metrics?.[id]);
       states[id] = smoothed;
       this.last[id] = smoothed;
+      qualities[id] = {
+        certainty,
+        stability: agreement,
+        warning: smoothed != null && (nearThreshold || certainty < 0.22 || agreement < 0.72 || angleWarning),
+        angleWarning,
+        occluded: this.missingFrames[id] > 0,
+      };
     }
 
     const completeValues = DETECTABLE.filter((id) => states[id] === 0 || states[id] === 1).length;
     const visibilityWeight = clamp((featureFrame?.handsVisible || 0) / 2, 0, 1);
-    const confidence = clamp(((featureFrame?.confidence || 0) * 0.7 + (completeValues / DETECTABLE.length) * 0.3) * visibilityWeight, 0, 1);
+    const qualityAverage =
+      DETECTABLE.reduce((sum, id) => sum + (qualities[id]?.certainty || 0), 0) / DETECTABLE.length;
+    const confidence = clamp(
+      ((featureFrame?.confidence || 0) * 0.55 +
+        (completeValues / DETECTABLE.length) * 0.25 +
+        qualityAverage * 0.2) *
+        visibilityWeight,
+      0,
+      1,
+    );
 
     return {
       ...states,
@@ -161,6 +234,8 @@ export class FingerStateEstimator {
       hasLeft: Boolean(featureFrame?.hasLeft),
       hasRight: Boolean(featureFrame?.hasRight),
       pending: completeValues < DETECTABLE.length || (featureFrame?.handsVisible || 0) < 2,
+      qualities,
+      metrics: featureFrame?.metrics || {},
     };
   }
 }

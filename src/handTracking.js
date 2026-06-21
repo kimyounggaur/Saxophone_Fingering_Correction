@@ -27,6 +27,36 @@ export const HAND_CONNECTIONS = [
   [0, 17],
 ];
 
+const HAND_FINGERS = {
+  Left: {
+    OCT: [1, 2, 3, 4],
+    L1: [5, 6, 7, 8],
+    L2: [9, 10, 11, 12],
+    L3: [13, 14, 15, 16],
+  },
+  Right: {
+    R1: [5, 6, 7, 8],
+    R2: [9, 10, 11, 12],
+    R3: [13, 14, 15, 16],
+  },
+};
+
+function visualStatus(logicalId, comparison) {
+  const item = comparison?.diffs?.find((diff) => diff.id === logicalId);
+  if (!item) return "pending";
+  if (item.action === "ok") return "match";
+  if (item.action === "warn") return "warning";
+  if (item.action === "pending") return "pending";
+  return "mismatch";
+}
+
+function statusColor(status) {
+  if (status === "match") return "#22c55e";
+  if (status === "warning") return "#f59e0b";
+  if (status === "mismatch") return "#ef4444";
+  return "#94a3b8";
+}
+
 export async function startCamera(videoEl) {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new Error("이 브라우저는 카메라 API를 지원하지 않습니다.");
@@ -91,7 +121,7 @@ export function normalizeHands(result) {
   });
 }
 
-export function drawHandLandmarks(ctx, hands, width, height) {
+export function drawHandLandmarks(ctx, hands, width, height, comparison = null) {
   ctx.clearRect(0, 0, width, height);
   ctx.save();
   ctx.lineCap = "round";
@@ -113,10 +143,33 @@ export function drawHandLandmarks(ctx, hands, width, height) {
       ctx.stroke();
     }
 
+    const fingerMap = HAND_FINGERS[hand.handedness] || {};
+    ctx.lineWidth = Math.max(4, width / 190);
+    for (const [logicalId, indices] of Object.entries(fingerMap)) {
+      const color = statusColor(visualStatus(logicalId, comparison));
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      for (let i = 0; i < indices.length - 1; i += 1) {
+        const pa = points[indices[i]];
+        const pb = points[indices[i + 1]];
+        if (!pa || !pb) continue;
+        ctx.beginPath();
+        ctx.moveTo((1 - pa.x) * width, pa.y * height);
+        ctx.lineTo((1 - pb.x) * width, pb.y * height);
+        ctx.stroke();
+      }
+      const tip = points[indices.at(-1)];
+      if (tip) {
+        ctx.beginPath();
+        ctx.arc((1 - tip.x) * width, tip.y * height, Math.max(6, width / 150), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
     ctx.fillStyle = hue;
     for (const point of points) {
       ctx.beginPath();
-      ctx.arc((1 - point.x) * width, point.y * height, Math.max(3.5, width / 220), 0, Math.PI * 2);
+      ctx.arc((1 - point.x) * width, point.y * height, Math.max(2.6, width / 300), 0, Math.PI * 2);
       ctx.fill();
     }
 

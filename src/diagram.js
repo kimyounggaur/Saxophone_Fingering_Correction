@@ -21,6 +21,7 @@ function statusFor(logicalId, diffs) {
   const item = diffs?.find((diff) => diff.id === logicalId);
   if (!item) return "pending";
   if (item.action === "ok") return "match";
+  if (item.action === "warn") return "warning";
   if (item.action === "pending") return "pending";
   return "mismatch";
 }

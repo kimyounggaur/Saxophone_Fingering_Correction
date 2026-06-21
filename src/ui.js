@@ -55,6 +55,9 @@ export class SaxCoachUI {
     this.calibrationPanel = document.getElementById("calibration-panel");
     this.calibrationStepText = document.getElementById("calibration-step-text");
     this.calibrationMeterFill = document.getElementById("calibration-meter-fill");
+    this.reportSummary = document.getElementById("report-summary");
+    this.reportMetrics = document.getElementById("report-metrics");
+    this.resetReportButton = document.getElementById("reset-report-button");
 
     this.instrument = "alto";
     this.band = "low";
@@ -76,6 +79,7 @@ export class SaxCoachUI {
     this.resetCalibrationButton?.addEventListener("click", () => events.onCalibrationReset?.());
     this.retryCameraButton?.addEventListener("click", () => events.onCameraRetry?.());
     this.nextNoteButton?.addEventListener("click", () => events.onNextNote?.());
+    this.resetReportButton?.addEventListener("click", () => events.onReportReset?.());
 
     this.lowBandButton?.addEventListener("click", () => {
       this.setBand("low");
@@ -190,9 +194,33 @@ export class SaxCoachUI {
       const value = currentState?.[id];
       chip.className = "finger-chip";
       chip.dataset.state = value === 0 || value === 1 ? String(value) : "pending";
+      chip.dataset.quality = currentState?.qualities?.[id]?.warning ? "warn" : "ok";
       chip.textContent = `${FINGER_LABELS_KO[id]}: ${stateText(value)}`;
       this.fingerChips.append(chip);
     }
+  }
+
+  renderPracticeReport(summary) {
+    if (!summary || !this.reportSummary || !this.reportMetrics) return;
+    const hasData = summary.passes || summary.corrections || summary.warnings;
+    this.reportSummary.textContent = hasData
+      ? `가장 자주 흔들린 손가락은 ${summary.topFinger?.label || "없음"}입니다.`
+      : "아직 누적된 연습 데이터가 없습니다.";
+
+    const metrics = [
+      ["정답", `${summary.passes}`],
+      ["교정", `${summary.corrections}`],
+      ["자세", `${summary.warnings}`],
+      ["주의 음", summary.topNote ? `${summary.topNote.label}` : "-"],
+    ];
+    this.reportMetrics.replaceChildren(
+      ...metrics.map(([label, value]) => {
+        const item = document.createElement("div");
+        item.className = "report-metric";
+        item.innerHTML = `<span>${label}</span><strong>${value}</strong>`;
+        return item;
+      }),
+    );
   }
 
   updateStatuses({ camera, tracker, calibration, octaveSource, handsVisible }) {

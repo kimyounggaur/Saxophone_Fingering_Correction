@@ -3,11 +3,13 @@ import { compareFingering, CorrectHoldTimer } from "./compare.js";
 import { getDetectableObject, getNote, MVP_NOTES } from "./fingeringData.js";
 import { extractFingerFeatures, FingerStateEstimator } from "./fingerState.js";
 import { createHandLandmarker, detectHands, drawHandLandmarks, startCamera } from "./handTracking.js";
+import { PracticeStats } from "./practiceStats.js";
 import { SaxCoachUI } from "./ui.js";
 
 const ui = new SaxCoachUI();
 const estimator = new FingerStateEstimator();
 const holdTimer = new CorrectHoldTimer(1500);
+const practiceStats = new PracticeStats();
 
 let stream = null;
 let landmarker = null;
@@ -23,6 +25,7 @@ let currentHold = { heldMs: 0, ratio: 0, passed: false };
 
 ui.setNoteButtonHandler((noteId) => {
   ui.setNote(noteId);
+  practiceStats.noteChanged(noteId);
   currentComparison = null;
   holdTimer.update(noteId, false);
   ui.setNextEnabled(false);
@@ -33,6 +36,7 @@ ui.bind({
   onInstrumentChange: () => renderStaticState(),
   onNoteChange: () => {
     currentComparison = null;
+    practiceStats.noteChanged(ui.noteId);
     holdTimer.update(ui.noteId, false);
     renderStaticState();
   },
@@ -40,6 +44,7 @@ ui.bind({
     const index = MVP_NOTES.indexOf(ui.noteId);
     const nextId = MVP_NOTES[(index + 1) % MVP_NOTES.length];
     ui.setNote(nextId);
+    practiceStats.noteChanged(nextId);
     currentComparison = null;
     holdTimer.update(nextId, false);
     ui.setNextEnabled(false);
@@ -71,6 +76,10 @@ ui.bind({
   },
   onManualOctaveChange: () => {
     estimator.reset();
+  },
+  onReportReset: () => {
+    practiceStats.reset();
+    ui.renderPracticeReport(practiceStats.summary());
   },
 });
 
@@ -130,6 +139,7 @@ function renderStaticState() {
     octaveSource: currentState?.octaveSource || (ui.octaveMode === "auto" && calibration?.items?.OCT ? "auto" : "manual"),
     handsVisible: currentState?.handsVisible || 0,
   });
+  ui.renderPracticeReport(practiceStats.summary());
 }
 
 function updateCalibration(featureFrame) {
@@ -152,11 +162,19 @@ function updatePracticeState() {
   const note = getNote(ui.noteId);
   const target = getDetectableObject(note);
   currentComparison = compareFingering(target, currentState, note, Boolean(calibration));
-  currentHold = holdTimer.update(note.id, currentComparison.allCorrect && (currentState?.confidence || 0) > 0.35);
+  currentHold = holdTimer.update(note.id, currentComparison.readyToHold && (currentState?.confidence || 0) > 0.35);
+  if (!currentComparison.pending) {
+    practiceStats.recordIssues(note.id, [
+      ...(currentComparison.details || []),
+      ...(currentComparison.postureWarnings || []),
+    ]);
+  }
+  if (currentHold.passed) practiceStats.recordPass(note.id);
 
   ui.renderNoteInfo(note, ui.instrument);
   ui.renderDiagram(note, currentComparison, currentState);
   ui.renderFingerChips(currentState);
+  ui.renderPracticeReport(practiceStats.summary());
   ui.updateFeedback(
     currentComparison.message,
     currentHold,
@@ -183,10 +201,6 @@ function frameLoop() {
     currentHands = [];
   }
 
-  if (ctx && canvas) {
-    drawHandLandmarks(ctx, currentHands, canvas.width, canvas.height);
-  }
-
   currentFeatures = extractFingerFeatures(currentHands);
   updateCalibration(currentFeatures);
   currentState = estimator.update(currentFeatures, calibration, {
@@ -195,6 +209,9 @@ function frameLoop() {
   });
 
   updatePracticeState();
+  if (ctx && canvas) {
+    drawHandLandmarks(ctx, currentHands, canvas.width, canvas.height, currentComparison);
+  }
   requestAnimationFrame(frameLoop);
 }
 
